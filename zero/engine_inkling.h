@@ -1049,7 +1049,11 @@
     //  IAD_KB), the same sums in the same order: bit for bit at 1 / 2 / 4 / 8. Default 4: the laptop's 125H, Inkling 2
     //  Mini UD-IQ4_XS, ink_attn_dec a token 1 -> 4: after 512 11.5 -> 8.5-8.9 ms, 4,096 29.2 -> 19.7, 16,384 45.0 -> 32.1;
     //  8 spills (2,656 bytes) and is slower. =1 a key at a time as before)
-    static const int kb_env = getenv("ARC_INK_ATTN_DEC_KB") ? std::clamp(atoi(getenv("ARC_INK_ATTN_DEC_KB")), 1, 8) : 4;
+    // (Alchemist 3, 2026-12-12: an A770, Inkling 2 Mini GSQ IQ3_S, --prof-gen, 4 / 3 alternated twice: after 512
+    //  ink_attn_dec 263.1 / 263.5 -> 231.3 / 231.3 ms a 128 tokens, after 16,384 767 / 806 -> 675 / 498 (Strata busy
+    //  on the other card: noisy); 6 spills 1,216 bytes. The logits identical, the code prompt and 4,096 tokens + 64)
+    static const int kb_set = getenv("ARC_INK_ATTN_DEC_KB") ? std::clamp(atoi(getenv("ARC_INK_ATTN_DEC_KB")), 1, 8) : 0;
+    const int kb_env = kb_set ? kb_set : ink_alch() ? 3 : 4;
     const int sg = ink_attn_dec_sg();
     // (ARC_INK_ATTN_MERGE, 2026-12-12: the chunks' merge in a launch of its own, ops_inkling.cl ink_attn_merge, a
     //  work-item an output: the same values bit for bit, no counter or fences. On discrete GPUs, =0 off, =1 on iGPUs)

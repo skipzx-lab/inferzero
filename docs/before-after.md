@@ -80,6 +80,14 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2 on Alchemist: the decode attention loads its keys 3 at a time (`IAD_KB` 4 -> 3)**
+  (`zero/engine_inkling.h`, `ARC_INK_ATTN_DEC_KB`'s default for `ink_alch()`; other GPUs keep 4):
+  - An A770, Inkling 2 Mini GSQ IQ3_S, `runz --prof-gen --n 128`, 4 / 3 alternated twice: after `--bench-pp 512`
+    `ink_attn_dec` 263.1 / 263.5 -> 231.3 / 231.3 ms a 128 tokens (tg128 41.44 -> 41.67 / 41.93 tok/s); after
+    16,384, 767 / 806 -> 675 / 498 ms (Strata busy on the other card, load ~8: the 16K runs are noisy). 2 is slower
+    (689 ms at 16K), 6 spills 1,216 bytes.
+  - Accuracy: the logits identical, the code prompt (681c5923...) and 4,096 tokens + 64 generated (`cmp` equal).
+
 - **2026-12-12, Inkling 2: the prompt's controller `ink_ctrl_fused_t` register-blocked, 8 rows x 2 outputs a
   work-item** (`zero/kernels/ops_inkling.cl`, `ICT_RT` / `ICT_RE`; its grid in `zero/engine_inkling.h`; every GPU where
   the tiled form is on: integrated GPUs, Alchemist, B-series):
