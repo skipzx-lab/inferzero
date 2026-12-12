@@ -101,6 +101,67 @@ __kernel void ink_mix(__global const float* blocks, int nb, long bstride, __glob
 #undef INK_STATE
 }
 
+// ink_mix in two launches, for a few rows (a decode step): ink_mix's one work-group a token did its S + nq x S sums one
+// after another, on one of the GPU's cores. ink_mix_sums: one work-group a sum and token (grid R x T groups), each as
+// ink_mix computed it (the same terms per work-item, the same ink_wg_sum tree): sums[t][r], r < S state r's squares,
+// else query (r - S) / S against state (r - S) % S. ink_mix_out: the norms, scores and softmax from them as ink_mix
+// (every work-group the same few values), then a work-item an element. The same values as ink_mix, bit for bit
+// (2026-12-12: 15 % of an A770's Inkling token was ink_mix)
+__kernel void ink_mix_sums(__global const float* blocks, int nb, long bstride, __global const float* cur,
+                           __global const float* q, int nq, int E, __global float* sums) {
+  __local float red[INK_LS];
+  const int r = get_group_id(0), t = get_group_id(1), l = get_local_id(0), n = get_local_size(0), S = nb + 1;
+  const int R = S + nq * S;
+#define INK_STATE(s) ((s) < nb ? blocks + (s) * bstride + (size_t)t * E : cur + (size_t)t * E)
+  float v = 0.0f;
+  if (r < S) {
+    __global const float* x = INK_STATE(r);
+    for (int i = l; i < E; i += n) v += x[i] * x[i];
+  } else {
+    __global const float* x = INK_STATE((r - S) % S);
+    for (int i = l; i < E; i += n) v += x[i] * q[(size_t)((r - S) / S) * E + i];
+  }
+  v = ink_wg_sum(v, red);
+  if (l == 0) sums[(size_t)t * R + r] = v;
+#undef INK_STATE
+}
+__kernel void ink_mix_out(__global const float* blocks, int nb, long bstride, __global const float* cur, int nq,
+                          __global float* out, int E, __global float* out1, __global float* out2, int sep,
+                          __global const float* sums) {
+  __local float rs[INK_MAXS];
+  __local float sc[4 * INK_MAXS];
+  const int t = get_group_id(1), l = get_local_id(0), S = nb + 1, R = S + nq * S;
+#define INK_STATE(s) ((s) < nb ? blocks + (s) * bstride + (size_t)t * E : cur + (size_t)t * E)
+  __global const float* sm = sums + (size_t)t * R;
+  if (l < S) rs[l] = rsqrt(sm[l] / (float)E + 1e-6f);
+  barrier(CLK_LOCAL_MEM_FENCE);
+  const float inv = rsqrt((float)E);
+  if (l < nq * S) sc[(l / S) * INK_MAXS + l % S] = sm[S + l] * rs[l % S] * inv;
+  barrier(CLK_LOCAL_MEM_FENCE);
+  if (l < nq) {  // (the softmax per query, as ink_mix)
+    float mx = -INFINITY, z = 0.0f;
+    for (int s = 0; s < S; ++s) mx = fmax(mx, sc[l * INK_MAXS + s]);
+    for (int s = 0; s < S; ++s) z += sc[l * INK_MAXS + s] = exp(sc[l * INK_MAXS + s] - mx);
+    for (int s = 0; s < S; ++s) sc[l * INK_MAXS + s] /= z;
+  }
+  barrier(CLK_LOCAL_MEM_FENCE);
+  const int i = get_global_id(0);
+  if (i < E)
+    for (int j = 0; j < nq; ++j) {
+      float acc = 0.0f;
+      for (int s = 0; s < S; ++s) acc += sc[j * INK_MAXS + s] * rs[s] * INK_STATE(s)[i];
+      if (sep == 0) {
+        out[((size_t)t * nq + j) * E + i] = acc;
+      } else {
+        const size_t o = (size_t)t * E + i;
+        if (sep == 2 || j == 0) out[o] = acc;
+        if (sep == 2 || j == 1) out1[o] = acc;
+        if (sep == 2 || j == 2) out2[o] = acc;
+      }
+    }
+#undef INK_STATE
+}
+
 // the controller's input, one work-group per token: g[t] = [rms(x[t]), rms(m[t])] (eps 1e-6, no weight), 2E values;
 // x and m rows at xstride / mstride floats, m from element moff (one message of a [T][4][E] mix output: moff c E)
 __kernel void ink_rms2(__global const float* x, int xstride, __global const float* m, int moff, int mstride, __global float* g,

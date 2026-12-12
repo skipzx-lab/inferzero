@@ -2,6 +2,10 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2 on discrete cards: generation about 11 % faster** (an A770, GSQ IQ3_S: 28.4 -> 31.6 tok/s). The mix
+  over the residual blocks ran each decode step on one of the GPU's cores, its sums one after another; it now runs in
+  two launches, a work-group a sum. The same output bit for bit. `ARC_INK_MIX2=0` turns it off; iGPUs unchanged
+  (`=1` tries it there).
 - **Inkling 2 on the A770 / A750 / A580: its six Alchemist defaults are on again** (prompts about 3x faster). Since the
   XMX speed check, an A770 that picks DP4a for its prompt GEMMs (#125: DP4a 2.5-2.9 ms, XMX 4.6 ms) also lost
   `ARC_INK_ATTN_PP`, `ARC_INK_ATTN_DEC`, `ARC_INK_DOWN_TILE`, `ARC_INK_CTRL_TILE`, `ARC_MOE_GU2` and

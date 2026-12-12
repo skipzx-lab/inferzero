@@ -80,6 +80,26 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: the mix of up to 8 rows in two launches, `ARC_INK_MIX2` (on for discrete GPUs)**
+  (`ink_mix_sums` / `ink_mix_out` in `zero/kernels/ops_inkling.cl`, `zero/engine_inkling.h` `ink_mix`):
+  - Before: `ink_mix` is one work-group a row, so a decode step's mix (120 a token) ran its S + nq x S sums one after
+    another on one core: ~44 us a launch on an A770, 15 % of the token. After: one work-group a sum and row
+    (`ink_mix_sums`, each sum as before: the same terms per work-item, the same `ink_wg_sum` tree), then the norms,
+    softmax and output a work-item an element (`ink_mix_out`). Prompt chunks (more than 8 rows): as before.
+  - Tried first, no gain: the sums' trees done 16 at a time in one work-group (680 against 699 ms a 128 tokens), the
+    loads of 4-16 sums issued together (slower, 53 us), E and the group size known when built (other bits: the mad
+    contractions moved, and no faster).
+  - An A770, the same setup as the row below, `runz --bench-pp 512 --n 128 --prof-gen`:
+
+    | | tg128 tok/s | step median | `ink_mix` a 128 tokens |
+    |---|---|---|---|
+    | before | 28.35 | 35.3 ms | 699.8 ms (15,360 launches) |
+    | after | 31.55 | 31.7 ms | 124.2 + 105.0 ms (2 x 15,360 launches) |
+  - Accuracy: `runz --text-file tests/draft_prompt_code.txt --n 64 --dump-logits`, the files identical (sha1
+    681c5923...) before, after, and with `ARC_INK_MIX2=0`.
+  - Launches: +120 a token on discrete cards; the budget's rows (the 125H) take the old path.
+  - Memory: 80 floats a chunk row (`ink_mixs_`).
+
 - **2026-12-12, Inkling 2 on Alchemist: the six defaults follow the card's DPAS, not the XMX speed check**
   (`zero/xe2/engine_xe2.h` `ink_alch`: `cl_.xmx` in place of `xmx_`):
   - Before: on an A770 whose XMX speed check picks DP4a (`DP4a 2.5 ms, XMX 4.6 ms: DP4a`), `xmx_` is false, so
