@@ -2,6 +2,8 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2: long prompts faster** (an A770, 16K tokens: ~600 -> ~745 tok/s; 4K: 954 -> 1,001): the prompt
+  attention loads its keys two at a time. The same output bit for bit, every GPU.
 - **Inkling 2: the loop controllers' decode step loads ahead** (an A770: 38.2 -> 40.1 tok/s). The same output bit for
   bit, every GPU.
 - **Inkling 2 on discrete cards: the decode attention's merge in a launch of its own** (an A770: 37.3 -> 38.2

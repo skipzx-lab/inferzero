@@ -80,6 +80,20 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: `ink_attn_pp` loads its keys 2 at a time (`IAP_KB`)** (`zero/kernels/ops_inkling.cl`; the
+  prompt attention's default form on iGPUs and discrete cards):
+  - Before: each sub-group's key step waited for that key's K and V rows. After: the rows of `IAP_KB` keys loaded
+    first, then each key's step in order with the same sums (as `ink_attn_dec`'s `IAD_KB`).
+  - Accuracy: the logits identical, `--dump-logits` on the 79-token code prompt (sha1 681c5923...) and on 4,096 tokens
+    of `docs/*.md` + 8 generated (24fc5e54..., the same as release 2026.12.12.02 with the six Alchemist switches set).
+  - An A770, Inkling GSQ IQ3_S, `runz --bench-pp 16384 --n 16 --prof`, `ink_attn` a pass's 384 launches, s:
+
+    | `IAP_KB` | before (1) | 2 (kept) | 3 | 4 | 8 |
+    |---|---|---|---|---|---|
+    | `ink_attn` | 16.35 | 9.20 / 9.12 | 10.11 | 10.70 | 12.53 |
+  - pp16384 ~600 -> 740-768 tok/s (runs vary on this card: one of three often slower); pp4096 954 -> 1,001.
+  - Memory and launches: none.
+
 - **2026-12-12, Inkling 2: `ink_ctrl_fused` loads 16 steps ahead** (`zero/kernels/ops_inkling.cl`; the loop
   controllers' gain and forget in decode, up to 8 rows, every GPU): each output's two 64-term sums waited for their
   loads one at a time (~21 us a launch on an A770, 96 a token). Now 16 steps' loads first, each sum's multiply-adds in
