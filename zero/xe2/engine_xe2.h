@@ -43,7 +43,10 @@
   // GSQ IQ3_S 312 / 11.8 -> 868 / 23.6). =0 turns each off.
   // (2026-12-02, after the B70 below: ARC_MOE_GU2 there back to the iGPUs' rule, chunks of up to 8 rows: in prompt chunks
   //  the per-tile form with it was 6 % slower on the B70, and the A770 owners only ran it on)
-  bool ink_alch() const { return hp.inkling && cl_.sg8 && xmx_ && !zrt::integrated(); }
+  // (2026-12-12, #125: the card's DPAS (cl_.xmx), not xmx_: on an A770 the XMX speed check picks DP4a (2.6 against
+  //  4.6 ms), which left xmx_ false and all six off. None of the six needs XMX; GSQ IQ3_S pp4096 / tg128 300 / 25.3 ->
+  //  954 / 27.2)
+  bool ink_alch() const { return hp.inkling && cl_.sg8 && cl_.xmx && !zrt::integrated(); }
   // ---- Inkling 2 on B-series (discrete, 16-lane XMX: B580, Pro B50 / B60 / B70 / B65), 2026-12-02: ARC_INK_ATTN_PP,
   // ARC_INK_ATTN_DEC, ARC_INK_CTRL_TILE and ARC_INK_MOE_GEMM on by default (#117, hb12za45b-collab's Pro B70, Linux,
   // Inkling Q4_K, release 2026.12.01.03, pp4096 / tg128: defaults 448 / 17.3 -> the four 1,062 / 39.4; at 32K 527 /

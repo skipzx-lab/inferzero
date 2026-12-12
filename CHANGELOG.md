@@ -2,6 +2,12 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2 on the A770 / A750 / A580: its six Alchemist defaults are on again** (prompts about 3x faster). Since the
+  XMX speed check, an A770 that picks DP4a for its prompt GEMMs (#125: DP4a 2.5-2.9 ms, XMX 4.6 ms) also lost
+  `ARC_INK_ATTN_PP`, `ARC_INK_ATTN_DEC`, `ARC_INK_DOWN_TILE`, `ARC_INK_CTRL_TILE`, `ARC_MOE_GU2` and
+  `ARC_INK_MOE_GEMM`. They now follow the card's DPAS, not the speed check's pick; none of them needs XMX. An A770,
+  Linux, GSQ IQ3_S, pp4096 / tg128: 300 / 25.3 -> 955 / 27.0 tok/s. B-series cards and iGPUs: unchanged.
+
 - **Mixture-of-experts models, passes of 2-8 rows (`--mtp`, several conversations) and prompt chunks under ~35 tokens:
   the experts' launches no longer cover more tiles than there can be** (4 rows: 32, not 40). The same output bit for
   bit; no speed change on a 125H, discrete cards not measured.

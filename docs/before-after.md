@@ -80,6 +80,25 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2 on Alchemist: the six defaults follow the card's DPAS, not the XMX speed check**
+  (`zero/xe2/engine_xe2.h` `ink_alch`: `cl_.xmx` in place of `xmx_`):
+  - Before: on an A770 whose XMX speed check picks DP4a (`DP4a 2.5 ms, XMX 4.6 ms: DP4a`), `xmx_` is false, so
+    `ink_alch()` was false and Inkling ran the generic paths (the start lines said "every GPU", no "Alchemist").
+    After: the six switches of 2026-12-02 are on there again; none of them runs on XMX.
+  - An A770, Ubuntu (kernel 7.0.0-44, xe), compute runtime 26.40.40196.8, ISTA-DASLab `Inkling-2-Mini-GSQ-RCO-IQ3_S`
+    (100 % of the experts on the card), `runz --bench-pp 4096 --n 128 --chunk 4096`, tok/s:
+
+    | | pp4096 run 1 / 2 | tg128 |
+    |---|---|---|
+    | before (2026.12.12.02) | 300.7 / 299.8 | 25.26 |
+    | before, the six set by hand | 953.8 / 953.6 | 27.16 |
+    | after, nothing set | 959.0 / 957.1; 954.8 / 951.5 | 27.00; 26.71 |
+  - Each switch alone, before (`--n 32`): `ARC_INK_ATTN_PP` 486.8 / 485.7, `ARC_INK_MOE_GEMM` 367.3 / 366.1,
+    `ARC_INK_CTRL_TILE` 337.6 / 336.1, `ARC_INK_DOWN_TILE` 266.6 / 247.1, `ARC_MOE_GU2` 258.5 / 250.7.
+  - Accuracy: the paths the 2026-12-02 row checked on two A770s; the server's greedy and sampled answers (code, a story,
+    arithmetic) right with them. B-series (`ink_bseries`) and iGPUs: the same code path as before.
+  - Memory: as with the six set by hand.
+
 - **2026-12-11, the Qwen attention's rotary angles once a pass, `ARC_ROPE_TAB=1` (opt-in)** (`rope_table_q` and
   `attn_prep` -DROPE_TAB in `zero/kernels/ops_attn.cl`, `zero/engine_qwen.h` `qrope_table`):
   - Before: every attention layer's `attn_prep` computed cos / sin / pow of the same positions. After: one launch a pass
