@@ -235,8 +235,20 @@ __kernel void ink_ctrl_fused(__global float* x, __global const float* Wf, __glob
   __global const float* wf = Wf + (size_t)e * K;
   __global const float* wg = Wg + (size_t)e * K;
   float f = 0.0f, g = 0.0f;
-  for (int k = 0; k < K; ++k) f += wf[k] * xr[k];
-  for (int k = 0; k < K; ++k) g += wg[k] * xr[k];
+  int k = 0;
+  // (2026-12-12: 16 steps' loads before their multiply-adds, each sum's in the same order: the same values bit for bit.
+  //  A load at a time was ~21 us a launch on an A770, 96 launches a token)
+  for (; k + 16 <= K; k += 16) {
+    float fv[16], gv[16], xv[16];
+#pragma unroll
+    for (int u = 0; u < 16; ++u) fv[u] = wf[k + u], gv[u] = wg[k + u], xv[u] = xr[k + u];
+#pragma unroll
+    for (int u = 0; u < 16; ++u) f += fv[u] * xv[u];
+#pragma unroll
+    for (int u = 0; u < 16; ++u) g += gv[u] * xv[u];
+  }
+  for (int k2 = k; k2 < K; ++k2) f += wf[k2] * xr[k2];
+  for (; k < K; ++k) g += wg[k] * xr[k];
   const float v = x[i];
   x[i] = v - tanh(f) * v + tanh(g) * m[moff + (size_t)t * mstride + e];
 }

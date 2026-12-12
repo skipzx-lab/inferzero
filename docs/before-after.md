@@ -80,6 +80,12 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: `ink_ctrl_fused` loads 16 steps ahead** (`zero/kernels/ops_inkling.cl`; the loop
+  controllers' gain and forget in decode, up to 8 rows, every GPU): each output's two 64-term sums waited for their
+  loads one at a time (~21 us a launch on an A770, 96 a token). Now 16 steps' loads first, each sum's multiply-adds in
+  the same order: the `--dump-logits` file identical (sha1 681c5923...). An A770 after the row below, tg128 38.23 ->
+  40.09 tok/s, `ink_ctrl_fused` 256.9 -> 119.4 ms a 128 tokens. Memory and launches: none.
+
 - **2026-12-12, Inkling 2: `ink_attn_dec`'s merge in a launch of its own, `ARC_INK_ATTN_MERGE` (on for discrete
   GPUs)** (`ink_attn_merge` in `zero/kernels/ops_inkling.cl`, built with `-DIAD_SEPM=1`; `zero/engine_inkling.h`):
   - Before: the last work-group of a (row, KV head) merged its chunks with 48 work-items for 384 outputs, after a
