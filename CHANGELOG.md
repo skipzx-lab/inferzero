@@ -2,6 +2,9 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2 on discrete cards: the decode attention's merge in a launch of its own** (an A770: 37.3 -> 38.2
+  tok/s). The same output bit for bit; `ARC_INK_ATTN_MERGE=0` turns it off. Also: its merge reads ahead (every GPU,
+  the same output).
 - **Inkling 2: generation about 17 % faster again on an A770** (31.6 -> 37.0 tok/s): the attention sink's and the
   router's f32 products now load 16 steps ahead instead of one at a time. The same output bit for bit, every GPU.
 - **Inkling 2 on discrete cards: generation about 11 % faster** (an A770, GSQ IQ3_S: 28.4 -> 31.6 tok/s). The mix

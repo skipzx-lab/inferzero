@@ -80,6 +80,18 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: `ink_attn_dec`'s merge in a launch of its own, `ARC_INK_ATTN_MERGE` (on for discrete
+  GPUs)** (`ink_attn_merge` in `zero/kernels/ops_inkling.cl`, built with `-DIAD_SEPM=1`; `zero/engine_inkling.h`):
+  - Before: the last work-group of a (row, KV head) merged its chunks with 48 work-items for 384 outputs, after a
+    device-scope release / acquire and a counter. After: `ink_attn_dec` writes its parts and ends; `ink_attn_merge`
+    merges with a work-item an output, each output's chunks in the same order with the same sums.
+  - An A770, after the row below, `runz --bench-pp 512 --n 128 --prof-gen`: tg128 37.33 -> 38.23 tok/s;
+    `ink_attn_dec` 406.7 ms -> 261.3 + 51.3 (`ink_attn_merge`) a 128 tokens.
+  - Accuracy: the `--dump-logits` file identical (sha1 681c5923...) on and with `=0`.
+  - Launches: +48 a token on discrete cards (one a layer visit). Memory: none (the counters stay unused).
+  - Next, not done (it changes the sums: needs the KL check): chunks of 32 keys instead of at least 64, now that more
+    chunks cost the merge little: tg128 39.51, `ink_attn_dec` + merge 156.3 + 75.0 ms (16 keys: 38.93).
+
 - **2026-12-12, Inkling 2: `ink_attn_dec`'s merge reads 8 chunks ahead (`IAD_MB`)** (`zero/kernels/ops_inkling.cl`):
   the last work-group's merge read each chunk's m / z / acc and waited before the next (~8 x nch waits a work-item).
   Now 8 chunks' loads first, the merge in the same order: the `--dump-logits` file identical (sha1 681c5923...). An
