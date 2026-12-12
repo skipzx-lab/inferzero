@@ -80,6 +80,15 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2 on Alchemist: the one-token GEMV reads a window ahead (`-DGEMV_DB`) by default**
+  (`zero/gemm/strategies/gemv.h`, `gemv_pf_kind`; `ink_alch()`, so other models on the 8-lane cards keep none):
+  - An A770, Inkling 2 Mini GSQ IQ3_S, `runz --bench-pp 512 --n 128 --prof-gen`, `ARC_GEMV_DB=0` / `=1` alternated
+    twice: 40.00 / 40.09 -> 41.39 / 41.37 tok/s; the GPU's total 3,287 -> 3,251 ms a 128 tokens (`ink_ctrl_down`
+    178 -> 169, `lm_head` 126 -> 114).
+  - Accuracy: the logits identical (`--dump-logits`, the code prompt, sha1 681c5923...).
+  - Also tried: `ARC_GEMV_PF=1` 40.36; `ARC_GEMV_DEEP=4` / `8` 39.17 / 38.09 (their gemv forms spill at 128
+    registers there and are rebuilt at 256). Not tried: a split over K (`ARC_GEMV_SPLITK`, another order of sums).
+
 - **2026-12-12, Inkling 2: `ink_attn_pp` loads its keys 2 at a time (`IAP_KB`)** (`zero/kernels/ops_inkling.cl`; the
   prompt attention's default form on iGPUs and discrete cards):
   - Before: each sub-group's key step waited for that key's K and V rows. After: the rows of `IAP_KB` keys loaded
