@@ -936,7 +936,8 @@
       if (tile && T > 8 && KR <= 64) {
         cl_kernel kt = ink_k("ink_ctrl_fused_t");
         set_args(kt, 0, x, L.ctrl_forget[c].f, L.ctrl_gain[c].f, ink_lo_, ink_msgs_, moff, mst, EE, KR, TT);
-        size_t gws[2] = {((size_t)E + 15) / 16 * 16, ((size_t)T + 15) / 16 * 16}, lws[2] = {16, 16};
+        // (each work-item 2 outputs x 8 rows: ICT_RE / ICT_RT in ops_inkling.cl)
+        size_t gws[2] = {((size_t)E + 31) / 32 * 16, ((size_t)T + 127) / 128 * 16}, lws[2] = {16, 16};
         run("ink_ctrl_fused", kt, 2, gws, lws);  // (the same profile name: --prof compares them directly)
         return;
       }

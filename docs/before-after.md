@@ -80,6 +80,16 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: the prompt's controller `ink_ctrl_fused_t` register-blocked, 8 rows x 2 outputs a
+  work-item** (`zero/kernels/ops_inkling.cl`, `ICT_RT` / `ICT_RE`; its grid in `zero/engine_inkling.h`; every GPU where
+  the tiled form is on: integrated GPUs, Alchemist, B-series):
+  - Before: a work-item one output, two local-memory loads a multiply-add. After: a k step's values loaded once for
+    its 16 pairs; each output's sums over k in the same order with the same operands.
+  - Accuracy: the logits identical, the code prompt (681c5923...) and 4,096 tokens + 8 (24fc5e54...).
+  - An A770, Inkling 2 Mini GSQ IQ3_S, `--bench-pp 4096 --prof`, `ink_ctrl_fused` a pass's 192 launches: 351 ->
+    167 ms (2 x 2 213, 4 x 2 243, 4 x 4 181, 8 x 1 322). pp4096 ~1,000 -> ~1,035 tok/s; pp512 858 -> ~907.
+  - Local memory 12.5 -> 49.9 KB a work-group (64 KB on these GPUs). Not run on an integrated GPU.
+
 - **2026-12-12, Inkling 2 on Alchemist: the one-token GEMV reads a window ahead (`-DGEMV_DB`) by default**
   (`zero/gemm/strategies/gemv.h`, `gemv_pf_kind`; `ink_alch()`, so other models on the 8-lane cards keep none):
   - An A770, Inkling 2 Mini GSQ IQ3_S, `runz --bench-pp 512 --n 128 --prof-gen`, `ARC_GEMV_DB=0` / `=1` alternated

@@ -2,6 +2,8 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2: prompts ~4-6 % faster** (an A770: 512 tokens 858 -> ~907 tok/s, 4,096 ~1,000 -> ~1,035): the loop
+  controllers' prompt step computes 16 outputs a work-item. The same output bit for bit.
 - **Inkling 2 on Alchemist (A770, A750, A580, A380): generation ~3 % faster** (an A770: 40.0 -> 41.4 tok/s): the
   one-token GEMVs read a window ahead, as on the B-series. The same output bit for bit. `ARC_GEMV_DB=0` turns it off.
 - **Inkling 2: long prompts faster** (an A770, 16K tokens: ~600 -> ~745 tok/s; 4K: 954 -> 1,001): the prompt
