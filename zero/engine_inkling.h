@@ -1056,8 +1056,8 @@
     const bool sepm = sepm_env > 0 || (sepm_env < 0 && !zrt::integrated());
     if (!ink_adk_) {
       ink_adk_ = kernel("ops", "-DINK_LS=256 -DINK_D=" + std::to_string(hp.head_dim) + " -DINK_EXT=1024 -DIAD_G=" +
-                             std::to_string(G) + " -DIAD_KB=" + std::to_string(kb_env) + " -DIAD_SG=" + std::to_string(sg) +
-                             " -DIAD_SEPM=" + (sepm ? "1" : "0"),
+                             std::to_string(G) + " -DIAD_KB=" + std::to_string(kb_env) + " -DIAD_SG=" +
+                             std::to_string(sg) + " -DIAD_SEPM=" + (sepm ? "1" : "0"),
                          "ink_attn_dec");
       if (sepm && first_for_device("ink_attn_merge"))
         zlog::eprintf("inferzero: Inkling 2: the decode attention's merge in a launch of its own (%s; "
