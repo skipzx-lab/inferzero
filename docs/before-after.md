@@ -80,6 +80,24 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-13, the GPU reads off-card experts from the RAM tier, no routing waits (`ARC_XHOST=1`)** (`zero/xcache.h`
+  `all_in` / `xhost_note`, the load fill's complement, `fill()`'s victim address; `zero/engine_stream.h`
+  `xhost_record` / `xhost_token_start`; `zero/engine_moe.h`). An A770, Inkling 2 Mini GSQ-RCO IQ3_S, `--ctx 131072`
+  (expert cache 6.92 of 9.63 GiB, 72 %), with `ARC_XTIER_COMP=0 ARC_XRAM_FILL=1 ARC_XRAM_GB=11`:
+
+  | run | before | after |
+  |---|---|---|
+  | `--bench-pp 4096 --n 256`, tg256 tok/s | 34.14 | 38.73 |
+  | the same, median step | 29.0 ms | 25.4 ms |
+  | 4,096 tokens + 64, `generation` tok/s | 27.76 | 29.25 |
+  | the code prompt + 512, `generation` tok/s | 30.07 | 31.41 |
+
+  Logits identical: 4,096 tokens + 64 (bf7b5397...), the code prompt + 512 (a53cc824...), and that run with
+  `--dspark` equal to plain up to its end; `serverz` at temperature 0, three turns (a reused prefix among them), the
+  same messages. The frozen form (the tier's addresses, no moves onto the card) was slower: 16.3 tok/s, the same
+  off-card experts read over PCIe each token. Cost: the whole expert file pinned in RAM (9.6 GiB here), a
+  `zrt::sync()` at each token's start, one 100-byte copy a layer visit. Full-cache reference (`--ctx 40960`): 24.4 ms.
+
 - **2026-12-12, Inkling 2 on Alchemist: the decode attention loads its keys 3 at a time (`IAD_KB` 4 -> 3)**
   (`zero/engine_inkling.h`, `ARC_INK_ATTN_DEC_KB`'s default for `ink_alch()`; other GPUs keep 4):
   - An A770, Inkling 2 Mini GSQ IQ3_S, `runz --prof-gen --n 128`, 4 / 3 alternated twice: after `--bench-pp 512`

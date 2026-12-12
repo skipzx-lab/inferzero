@@ -2,6 +2,13 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Experts held in system RAM read by the GPU directly (`ARC_XHOST=1`, opt-in), the same output bit for bit.** Where
+  the GPU's expert cache cannot hold every expert but the RAM tier can, a token no longer waits at each MoE layer to
+  read which experts it chose: an expert not on the card is read from its pinned RAM copy over PCIe, and the ones a
+  token used move onto the card between tokens. An A770, Inkling 2 Mini GSQ IQ3_S at `--ctx 131072` (72 % of the
+  experts cached): generation after a 4K prompt 34.1 -> 38.7 tok/s. Use with `ARC_XTIER_COMP=0 ARC_XRAM_FILL=1` and a
+  RAM tier that holds every expert (`ARC_XRAM_GB`).
+
 - **Inkling 2 on Alchemist: the decode attention ~12 % faster** (an A770: 263 -> 231 ms a 128 tokens after 512):
   its keys loaded three at a time, not four. The same output bit for bit; `ARC_INK_ATTN_DEC_KB=4` as before.
 - **Inkling 2: prompts ~4-6 % faster** (an A770: 512 tokens 858 -> ~907 tok/s, 4,096 ~1,000 -> ~1,035): the loop
