@@ -89,8 +89,11 @@ That property is what every speed change is held to:
     `ink_attn_dec` 406.7 ms -> 261.3 + 51.3 (`ink_attn_merge`) a 128 tokens.
   - Accuracy: the `--dump-logits` file identical (sha1 681c5923...) on and with `=0`.
   - Launches: +48 a token on discrete cards (one a layer visit). Memory: none (the counters stay unused).
-  - Next, not done (it changes the sums: needs the KL check): chunks of 32 keys instead of at least 64, now that more
-    chunks cost the merge little: tg128 39.51, `ink_attn_dec` + merge 156.3 + 75.0 ms (16 keys: 38.93).
+  - Tried, dropped: chunks of at least 32 keys instead of 64, now that more chunks cost the merge little (tg128 39.51,
+    `ink_attn_dec` + merge 156.3 + 75.0 ms; 16 keys: 38.93). Against the 64-key path token by token (its own
+    `ARC_KL_SAVE`, 256 decoded positions; the 64-key path against itself: 0.00000), KL mean / max: after 512 tokens
+    0.00293 / 0.030, after 4,096 0.00245 / 0.271 (16 keys: 0.00463 / 0.094, 0.00128 / 0.0155). Over the 0.015 limit:
+    the loop's three passes carry a sum order's difference far.
 
 - **2026-12-12, Inkling 2: `ink_attn_dec`'s merge reads 8 chunks ahead (`IAD_MB`)** (`zero/kernels/ops_inkling.cl`):
   the last work-group's merge read each chunk's m / z / acc and waited before the next (~8 x nch waits a work-item).
