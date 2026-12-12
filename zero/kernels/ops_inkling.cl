@@ -799,6 +799,9 @@ __kernel void ink_attn_qb(__global const float* q, __global const float* r, __gl
 #ifndef IAD_SG
 #define IAD_SG 16
 #endif
+#ifndef IAD_MB
+#define IAD_MB 8  // (the merge's chunks read ahead)
+#endif
 #define IAD_V (INK_D / IAD_SG)  // (values of D a lane: 8 at 16 lanes, 4 at 32)
 // part[((t H + h) nch + c) (INK_D + 2) + ...]: chunk c's m, z, then acc[INK_D] (unnormalized), for its keys lo + c ck ..
 // min(pos, lo + (c + 1) ck - 1); an empty chunk m -inf, z 0. cnt[t HKV + kvh]: the chunks done, 0 between launches.
@@ -947,13 +950,24 @@ __kernel void ink_attn_dec(__global const float* q, __global const float* r, __g
     const int gg = idx / INK_D, dd = idx % INK_D, hh = kvh * IAD_G + gg;
     float mm = 0.0f, zz = 1.0f, aa = 0.0f;  // (the zero sink logit)
     __global volatile const float* pp = (__global volatile const float*)part + ((size_t)t * H + hh) * nch * (INK_D + 2);
-    for (int cc = 0; cc < nch; ++cc, pp += INK_D + 2) {
-      const float zc = pp[1];
-      if (zc == 0.0f) continue;  // (an empty chunk)
-      const float mc = pp[0], mn = fmax(mm, mc), a = exp(mm - mn), b = exp(mc - mn);
-      zz = zz * a + zc * b;
-      aa = aa * a + pp[2 + dd] * b;
-      mm = mn;
+    // (2026-12-12: the chunks' m / z / acc read IAD_MB chunks ahead, then merged in the same order with the same sums:
+    //  bit for bit. One chunk's loads at a time, ~nch x 8 waits a work-item, were most of the launch on an A770)
+    for (int c0 = 0; c0 < nch; c0 += IAD_MB, pp += IAD_MB * (INK_D + 2)) {
+      float mv[IAD_MB], zv[IAD_MB], av[IAD_MB];
+#pragma unroll
+      for (int j = 0; j < IAD_MB; ++j)
+        if (c0 + j < nch) {
+          __global volatile const float* pj = pp + j * (INK_D + 2);
+          mv[j] = pj[0], zv[j] = pj[1], av[j] = pj[2 + dd];
+        }
+#pragma unroll
+      for (int j = 0; j < IAD_MB; ++j) {
+        if (c0 + j >= nch || zv[j] == 0.0f) continue;  // (past the last chunk; an empty chunk)
+        const float zc = zv[j], mc = mv[j], mn = fmax(mm, mc), a = exp(mm - mn), b = exp(mc - mn);
+        zz = zz * a + zc * b;
+        aa = aa * a + av[j] * b;
+        mm = mn;
+      }
     }
     const size_t o = ((size_t)t * H + hh) * INK_D + dd;
     out[o] = aa / zz * ink_sigmoid(gate[o]);

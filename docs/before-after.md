@@ -80,6 +80,14 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: `ink_attn_dec`'s merge reads 8 chunks ahead (`IAD_MB`)** (`zero/kernels/ops_inkling.cl`):
+  the last work-group's merge read each chunk's m / z / acc and waited before the next (~8 x nch waits a work-item).
+  Now 8 chunks' loads first, the merge in the same order: the `--dump-logits` file identical (sha1 681c5923...). An
+  A770 after the row below, tg128 36.71 -> 37.33 tok/s, `ink_attn_dec` 434.4 -> 406.7 ms a 128 tokens. Found on the
+  way (throwaway runs, not kept): without the merge stage the launch is 259 ms (so the fences, counter and merge ~24
+  us a launch); without the bias table 399 ms; `ARC_INK_ATTN_DEC_KB` 2 / 8 no faster; chunks of 32 / 16 keys slower
+  (460 / 755 ms: more chunks for the merge).
+
 - **2026-12-12, Inkling 2: `ink_mm_f32_sg` loads 16 steps ahead** (`zero/kernels/ops_inkling.cl`; the attention
   sink's and the router's f32 products, every GPU):
   - Before: each work-item's 144 multiply-adds (K 2,304 over 16 lanes) waited for their loads one at a time: ~60 us a
