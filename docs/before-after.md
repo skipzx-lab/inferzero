@@ -80,6 +80,21 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-12, Inkling 2: `ink_mm_f32_sg` loads 16 steps ahead** (`zero/kernels/ops_inkling.cl`; the attention
+  sink's and the router's f32 products, every GPU):
+  - Before: each work-item's 144 multiply-adds (K 2,304 over 16 lanes) waited for their loads one at a time: ~60 us a
+    launch on an A770 for 24 (sink) or the router's outputs. After: 16 steps' loads first, then their multiply-adds in
+    the same order (a tail loop for a K not a multiple of 256).
+  - An A770, after the mix row above, `runz --bench-pp 512 --n 128 --prof-gen`, tok/s and ms a 128 tokens:
+
+    | | tg128 | `ink_sink` | `ink_router` |
+    |---|---|---|---|
+    | before | 31.55 | 372.5 | 369.3 |
+    | 8 steps ahead | 36.28 | 108.8 | 108.8 |
+    | 16 steps ahead (kept) | 36.95 | 86.7 | 87.2 |
+  - Accuracy: the `--dump-logits` file identical (sha1 681c5923...), both forms.
+  - Memory and launches: none.
+
 - **2026-12-12, Inkling 2: the mix of up to 8 rows in two launches, `ARC_INK_MIX2` (on for discrete GPUs)**
   (`ink_mix_sums` / `ink_mix_out` in `zero/kernels/ops_inkling.cl`, `zero/engine_inkling.h` `ink_mix`):
   - Before: `ink_mix` is one work-group a row, so a decode step's mix (120 a token) ran its S + nq x S sums one after

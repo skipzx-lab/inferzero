@@ -1154,7 +1154,17 @@ __kernel void ink_mm_f32_sg(__global const float* W, __global const float* x, __
   __global const float* w = W + (size_t)n * K;
   __global const float* xr = x + (size_t)t * K;
   float acc = 0.0f;
-  for (int k = lane; k < K; k += 16) acc += w[k] * xr[k];
+  int k = lane;
+  // (2026-12-12: 16 steps' loads issued before their multiply-adds, which stay in the same order: the same sum bit for
+  //  bit. One load at a time was the time: ~60 us a launch on an A770 for its 24 or 128 outputs; 8 steps: 18 us)
+  for (; k + 15 * 16 < K; k += 16 * 16) {
+    float wv[16], xv[16];
+#pragma unroll
+    for (int u = 0; u < 16; ++u) wv[u] = w[k + u * 16], xv[u] = xr[k + u * 16];
+#pragma unroll
+    for (int u = 0; u < 16; ++u) acc += wv[u] * xv[u];
+  }
+  for (; k < K; k += 16) acc += w[k] * xr[k];
   acc = sub_group_reduce_add(acc);
   if (lane == 0) y[o] = acc;
 }

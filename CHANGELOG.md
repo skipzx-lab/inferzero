@@ -2,6 +2,8 @@
 
 ## 2026-12-12, after 2026.12.12.02 (unreleased)
 
+- **Inkling 2: generation about 17 % faster again on an A770** (31.6 -> 37.0 tok/s): the attention sink's and the
+  router's f32 products now load 16 steps ahead instead of one at a time. The same output bit for bit, every GPU.
 - **Inkling 2 on discrete cards: generation about 11 % faster** (an A770, GSQ IQ3_S: 28.4 -> 31.6 tok/s). The mix
   over the residual blocks ran each decode step on one of the GPU's cores, its sums one after another; it now runs in
   two launches, a work-group a sum. The same output bit for bit. `ARC_INK_MIX2=0` turns it off; iGPUs unchanged
