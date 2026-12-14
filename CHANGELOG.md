@@ -2,6 +2,10 @@
 
 ## 2026-12-14, after 2026.12.14.01 (unreleased)
 
+- **Inkling 2's attention-output conv in its GEMV's epilogue, on Alchemist** (skipzx-lab, #187): one token's
+  `ink_conv1` and its add to the stream now run in `ink_o`'s launch, the same values bit for bit: 40 launches a token
+  fewer. Inkling 2 Mini IQ3_S, 128 tokens: an A770 44.25 -> 44.56 tok/s. A Pro B60 is not faster with it (54.28 ->
+  54.22), so it stays off on Battlemage. `ARC_INK_O_CONV=1` / `0` on any GPU, `ARC_INK_FUSE=0` turns it off.
 - **Inkling 2 generates 3-5 % faster on discrete Arc cards**, the same output bit for bit (skipzx-lab, #125). Some of
   a token's small steps that ran one after another now run side by side in one launch: the three attention inputs'
   norms, their three controllers, and the K and V convolutions (1,643 -> 1,443 launches a token on an A770). Inkling 2
