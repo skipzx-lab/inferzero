@@ -80,6 +80,25 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-14, Inkling 2's attention-output conv in `ink_o`'s GEMV epilogue (`-DINK_CONV`; skipzx-lab, #187)**
+  (`zero/kernels/ink_conv.h.cl`, new: `ink_conv1_c` moved out of ops_inkling.cl into a part in front of it and of
+  decode.cl, zero/clrt.h KernelParts; `zero/kernels/decode.cl` INK_ARG / INK_ROW in `gemv` and `gemv_v`;
+  `zero/gemm/strategies/gemv.h` InkConvEpi, plan_gemv, mm_gemv; `zero/gemm/kind_defaults.h` ink_o_conv;
+  `zero/engine_inkling.h`):
+  - Before: one token's `ink_o` GEMV writes the attention output, then `ink_conv1` convolves each channel with its
+    state and adds it to the stream, a launch and a wait of its own. After: row r's lane of the sub-group runs
+    `ink_conv1_c` on the row's sum after the store, and the add, as `GDN_EPI` does for DeltaNet, but without a
+    counter: a channel's conv reads only its own value and state. The plain GEMV only (not split-K, the two-pass
+    form, the head or host pieces), outside a block's first layer and DSpark's verification pass; else `ink_conv1`.
+  - Logits: Inkling's code prompt and 32 tokens, the same bytes as main on an A770 (default, `ARC_INK_FUSE=0`) and a
+    Pro B60 (default, `ARC_INK_O_CONV=1`, `ARC_INK_FUSE=0`); `--dspark` the same text and drafts (168, 72
+    accepted). Qwen4 35B-A3B GSQ-RCO Q2_K_XL on the A770: the same bytes as main (every GEMV now builds with the new
+    part in front; the store line is unchanged).
+  - Launches a token: 1,443 -> 1,403. `--prof-gen`, A770: `ink_o` 21.0 -> 22.9 us a launch, `ink_conv1` 96 -> 56 a
+    token.
+  - tg128, #187 / this / this / #187, tok/s: A770 44.22 / 44.64 / 44.47 / 44.27 (+0.7 %; an earlier form with lane 0
+    doing every row: 44.19 / 44.67 / 44.59 / 44.29); Pro B60 54.27 / 54.21 / 54.22 / 54.28 (-0.1 %). So on by default
+    on Alchemist only (`GpuDefaults::ink_o_conv`).
 - **2026-12-14, Inkling 2, one token: norms, controllers and convolutions side by side (skipzx-lab, #187)**
   (`ink_layer`, `ink_control3`; kernels `ink_rmsnorm_quant3`, `ink_rms2_quant3`, `ink_ctrl_fused3`, `ink_conv1x2`). The
   three attention inputs' norms in one launch, their three controllers in two (the `ctrl_down` GEMVs unchanged), K's and

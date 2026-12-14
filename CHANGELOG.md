@@ -2,6 +2,10 @@
 
 ## 2026-12-14, after 2026.12.14.02 (unreleased)
 
+- **Inkling 2's attention-output conv in its GEMV's epilogue, on Alchemist** (skipzx-lab, #187): one token's
+  `ink_conv1` and its add to the stream now run in `ink_o`'s launch, the same values bit for bit: 40 launches a token
+  fewer. Inkling 2 Mini IQ3_S, 128 tokens: an A770 44.25 -> 44.56 tok/s. A Pro B60 is not faster with it (54.28 ->
+  54.22), so it stays off on Battlemage. `ARC_INK_O_CONV=1` / `0` on any GPU, `ARC_INK_FUSE=0` turns it off.
 - **Inkling 2 generates faster, the same output bit for bit** (skipzx-lab, #187): +4.7 % on an A770 (42.3 -> 44.3
   tok/s), +3.7 % on a Pro B60 (52.4 -> 54.3), +1.5 % on a Core Ultra 5 125H laptop (13.2 -> 13.4). Small steps of a
   token that ran one after another now run side by side. `ARC_INK_FUSE=0` turns it off with the other Inkling fusions.
