@@ -73,6 +73,7 @@
   cl_mem ink_kc_ = nullptr, ink_vc_ = nullptr, ink_r_ = nullptr, ink_s_ = nullptr, ink_g_ = nullptr, ink_kd_ = nullptr;
   cl_mem ink_vd_ = nullptr, ink_att_ = nullptr, ink_ao_ = nullptr, ink_tmp_ = nullptr, ink_xm_ = nullptr, ink_mix_ = nullptr;
   cl_mem ink_mixs_ = nullptr;                // (ink_mix_sums' sums, ink_mix)
+  cl_mem ink_mixcnt_ = nullptr;              // (ink_mix_out_n's counters, a row: 0 between launches)
   cl_mem ink_aq2_ = nullptr, ink_asc2_ = nullptr, ink_absum2_ = nullptr;  // (one token's second int8 rows, up to 2E)
   cl_mem ink_aq3_ = nullptr, ink_asc3_ = nullptr, ink_absum3_ = nullptr;  // (and third: ink_control3)
   cl_mem ink_cg2_ = nullptr, ink_cg3_ = nullptr, ink_lo2_ = nullptr, ink_lo3_ = nullptr;  // (ink_control3's inputs 1, 2)
@@ -550,6 +551,10 @@
     ink_ao_ = f(E); ink_tmp_ = f(std::max(E, KG)); ink_xm_ = f(E); ink_mo_ = f(E);
     ink_mix_ = f(3 * (size_t)E);
     ink_mixs_ = buf(kInkMixRows * 5 * 16 * 4);  // (ink_mix_sums: up to 16 states + 4 queries x 16 a row)
+    {
+      std::vector<int> z(kInkMixRows, 0);
+      ink_mixcnt_ = buf(z.size() * sizeof(int), z.data());
+    }
     {  // (one token's padded rows, K up to 2E: the deferred norms' second input, ink_control3's inputs 1 and 2)
       const size_t R = kInkQ2Rows, K2 = 2 * (size_t)E;
       ink_aq2_ = buf(R * K2), ink_asc2_ = buf(R * (K2 / 32) * 4), ink_absum2_ = buf(R * (K2 / 16) * 2);
@@ -819,10 +824,14 @@
   }
   // out[t][j] = the mix of the blocks (nb of them, each M x E apart in `blocks`) and cur with q's nq queries
   // (sep: 0 out as [T][nq][E]; 1 query j into outs[j]; 2 the one query into outs[0..2], ops_inkling.cl)
-  void ink_mix(cl_mem blocks, int nb, cl_mem cur, cl_mem q, int nq, cl_mem out, int T, int sep = 0,
-               cl_mem out1 = nullptr, cl_mem out2 = nullptr) {
+  // (nw: one query's mix (sep 0) with the norm by nw that reads it, in place, quantized for the next GEMM as
+  //  ink_rmsnorm_q does, where ink_mix_out_n applies (one token's few rows, ARC_INK_FUSE on, E a multiple of 256);
+  //  true when it did, else the caller norms)
+  bool ink_mix(cl_mem blocks, int nb, cl_mem cur, cl_mem q, int nq, cl_mem out, int T, int sep = 0,
+               cl_mem out1 = nullptr, cl_mem out2 = nullptr, cl_mem nw = nullptr, int Mp = 0) {
     int64_t bs = (int64_t)max_chunk * hp.n_embd;
     int E = hp.n_embd, sp = sep;
+    static const bool unfused = getenv("ARC_INK_FUSE") && atoi(getenv("ARC_INK_FUSE")) == 0;
     // (2026-12-12, skipzx-lab, #171: a few rows in two launches on every GPU, ink_mix_sums / ink_mix_out
     //  (ops_inkling.cl): the same values bit for bit; generation +4.4 % on the 125H, +11 % on an A770)
     if (T <= kInkMixRows) {
@@ -831,17 +840,30 @@
       set_args(ks, 0, blocks ? blocks : ink_dummy_, nb, bs, cur, q, nq, E, ink_mixs_);
       size_t gws[2] = {(size_t)R * 256, (size_t)T}, lws[2] = {256, 1};
       run("ink_mix_sums", ks, 2, gws, lws);
+      if (nw && nq == 1 && sep == 0 && !unfused && E % 256 == 0 && Mp >= T) {  // (counters for the T rows only)
+        // (2026-12-14: the norm as ink_mix_out's epilogue, ink_mix_out_n: one launch fewer, bit for bit)
+        cl_kernel kn = ink_k("ink_mix_out_n");
+        int MM = Mp, TT = T, a32 = 1;
+        float eps = hp.eps;
+        set_args(kn, 0, blocks ? blocks : ink_dummy_, nb, bs, cur, out, E, ink_mixs_, nw, eps, MM, TT, aq_, asc_, absum_,
+                 a32, ink_mixcnt_);
+        size_t gwn[2] = {((size_t)E + 255) / 256 * 256, (size_t)Mp}, lwn[2] = {256, 1};
+        run("ink_mix_out", kn, 2, gwn, lwn);  // (the same profile name: --prof compares them directly)
+        ink_q_x_ = out, ink_q_k_ = E;
+        return true;
+      }
       cl_kernel ko = ink_k("ink_mix_out");
       set_args(ko, 0, blocks ? blocks : ink_dummy_, nb, bs, cur, nq, out, E, out1 ? out1 : ink_dummy_,
                out2 ? out2 : ink_dummy_, sp, ink_mixs_);
       size_t gwo[2] = {((size_t)E + 255) / 256 * 256, (size_t)T}, lwo[2] = {256, 1};
       run("ink_mix_out", ko, 2, gwo, lwo);
-      return;
+      return false;
     }
     cl_kernel kk = ink_k("ink_mix");
     set_args(kk, 0, blocks ? blocks : ink_dummy_, nb, bs, cur, q, nq, out, E, out1 ? out1 : ink_dummy_,
              out2 ? out2 : ink_dummy_, sp);
     ink_rung("ink_mix", kk, T, 256);
+    return false;
   }
   void ink_take(cl_mem src, int nq, int j, cl_mem out, int T) {
     cl_kernel kk = ink_k("ink_take");
@@ -1139,10 +1161,12 @@
     cl_mem const cur_in = ink_sin_ ? ink_sin_ : ink_cur_;
     // the attention inputs: a mix (one query, SWA; three, global) of the blocks and the stream, from layer 1 on
     cl_mem in[3] = {cur_in, cur_in, cur_in};
+    bool normed0 = false;  // (ink_in_[0] normed and quantized by the mix's launch)
     if (L.res_q) {
       // (I2 step 1: the mix writes the rows the layer reads, where ink_take copied them out of ink_mix_ before)
       if (L.nq == 1 && !msgs) {
-        ink_mix(ink_blocks_, nb, cur_in, L.res_q, 1, ink_in_[0], T);  // ([T][1][E] is [T][E])
+        // (a local layer: its norm L.an in the mix's launch where it applies)
+        normed0 = ink_mix(ink_blocks_, nb, cur_in, L.res_q, 1, ink_in_[0], T, 0, nullptr, nullptr, L.glob ? nullptr : L.an, Mp);
         in[0] = in[1] = in[2] = ink_in_[0];
       } else {
         ink_mix(ink_blocks_, nb, cur_in, L.res_q, L.nq, ink_in_[0], T, L.nq == 1 ? 2 : 1, ink_in_[1], ink_in_[2]);
@@ -1195,7 +1219,7 @@
         norm0(L.an);
         for (int j = 0; j < 3; ++j) in[j] = ink_in_[j];
       } else {
-        ink_rmsnorm_q(in[0], E, L.an, ink_in_[0], T, Mp);
+        if (!normed0) ink_rmsnorm_q(in[0], E, L.an, ink_in_[0], T, Mp);
         in[0] = in[1] = in[2] = ink_in_[0];
       }
     } else {
@@ -1390,12 +1414,18 @@
       ink_dump("ao", ip, ink_tmp_, (size_t)T * E, T);
     }
     // the MoE: its input a mix over the blocks (with the new one) and the stream, the controller, ffn_norm
-    ink_mix(ink_blocks_, nb, ink_cur_, L.ffn_res_q, 1, ink_xm_, T);
+    // (without a controller between them, ffn_norm in the mix's launch where it applies)
+    const bool fnormed = ink_mix(ink_blocks_, nb, ink_cur_, L.ffn_res_q, 1, ink_xm_, T, 0, nullptr, nullptr,
+                                 !msgs && ink_fast_moe_ ? L.fn : nullptr, Mp);
     if (msgs) ink_control(L, ink_xm_, 3, T, Mp);
     // (I2 step 1: on the streamed path the norm also quantizes its rows for the experts, layer_moe's aq_ / asc_; the
     //  router between them is f32 and leaves them alone)
-    if (ink_fast_moe_) ink_rmsnorm_q(ink_xm_, E, L.fn, ink_xm_, T, Mp);
-    else ink_rmsnorm(ink_xm_, E, L.fn, ink_xm_, T);
+    if (fnormed) {
+    } else if (ink_fast_moe_) {
+      ink_rmsnorm_q(ink_xm_, E, L.fn, ink_xm_, T, Mp);
+    } else {
+      ink_rmsnorm(ink_xm_, E, L.fn, ink_xm_, T);
+    }
     ink_dump("xm", ip, ink_xm_, (size_t)T * E, T);
     ink_mm("ink_router", L.router, ink_xm_, ink_rl_, T, Mp);
     ink_dump("rl", ip, ink_rl_, (size_t)T * hp.n_expert, T);

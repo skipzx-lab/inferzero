@@ -8,6 +8,11 @@
   Mini IQ3_S, 128 tokens: an A770 42.3 -> 44.3 tok/s (45.2 with `ARC_BATCH=0`), a Pro B60 52.4 -> 54.3. Drafting with
   `--dspark` is unchanged (its checking passes take several tokens at once). `ARC_INK_FUSE=0` turns it off with the
   other Inkling fusions. Not measured on an integrated GPU.
+- **The norm after a one-query mix in the mix's launch** (`ink_mix_out_n`; skipzx-lab, #187): on Inkling 2, where a
+  layer's FFN mix or a local layer's attention mix has one query and no controller between it and its norm, the last
+  work-group of each row norms and quantizes it, the same values bit for bit: 43 launches a token fewer (1,395 ->
+  1,352 on an A770). Not faster: Inkling 2 Mini IQ3_S, 128 tokens, an A770 45.13 -> 44.92 tok/s, a Pro B60 55.36 ->
+  55.08. `ARC_INK_FUSE=0` turns it off with the others.
 - **Three one-token GEMVs with inputs of their own in one launch** (`gemv_g3`, decode.cl `-DG3`; skipzx-lab, #125):
   Inkling 2's three controllers' `ctrl_down` (Q8_0, 64 rows: 4 work-groups a launch) now run as one launch of 12,
   the same output bit for bit. Inkling 2 Mini IQ3_S, 128 tokens: an A770 44.3 -> 45.1 tok/s, a Pro B60 54.3 -> 55.4

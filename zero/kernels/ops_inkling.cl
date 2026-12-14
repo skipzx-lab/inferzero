@@ -125,13 +125,10 @@ __kernel void ink_mix_sums(__global const float* blocks, int nb, long bstride, _
   if (l == 0) sums[(size_t)t * R + r] = v;
 #undef INK_STATE
 }
-__kernel void ink_mix_out(__global const float* blocks, int nb, long bstride, __global const float* cur, int nq,
-                          __global float* out, int E, __global float* out1, __global float* out2, int sep,
-                          __global const float* sums) {
-  __local float rs[INK_MAXS];
-  __local float sc[4 * INK_MAXS];
-  const int t = get_group_id(1), l = get_local_id(0), S = nb + 1, R = S + nq * S;
-#define INK_STATE(s) ((s) < nb ? blocks + (s) * bstride + (size_t)t * E : cur + (size_t)t * E)
+// (2026-12-14: ink_mix_out's parts as inline functions, shared with ink_mix_out_n: the same code either way)
+// the row t's state weights from its sums: rs[s] the states' inverse RMS, sc[j][s] query j's softmax (local size >= R)
+inline void ink_mix_w(int t, int nb, int nq, int E, __global const float* sums, __local float* rs, __local float* sc) {
+  const int l = get_local_id(0), S = nb + 1, R = S + nq * S;
   __global const float* sm = sums + (size_t)t * R;
   if (l < S) rs[l] = rsqrt(sm[l] / (float)E + 1e-6f);
   barrier(CLK_LOCAL_MEM_FENCE);
@@ -145,21 +142,35 @@ __kernel void ink_mix_out(__global const float* blocks, int nb, long bstride, __
     for (int s = 0; s < S; ++s) sc[l * INK_MAXS + s] /= z;
   }
   barrier(CLK_LOCAL_MEM_FENCE);
-  const int i = get_global_id(0);
-  if (i < E)
-    for (int j = 0; j < nq; ++j) {
-      float acc = 0.0f;
-      for (int s = 0; s < S; ++s) acc += sc[j * INK_MAXS + s] * rs[s] * INK_STATE(s)[i];
-      if (sep == 0) {
-        out[((size_t)t * nq + j) * E + i] = acc;
-      } else {
-        const size_t o = (size_t)t * E + i;
-        if (sep == 2 || j == 0) out[o] = acc;
-        if (sep == 2 || j == 1) out1[o] = acc;
-        if (sep == 2 || j == 2) out2[o] = acc;
-      }
+}
+// the row t's value i of every query, stored as ink_mix_out stores it
+inline void ink_mix_val(int t, int i, __global const float* blocks, int nb, long bstride, __global const float* cur,
+                        int nq, __global float* out, int E, __global float* out1, __global float* out2, int sep,
+                        __local const float* rs, __local const float* sc) {
+  const int S = nb + 1;
+#define INK_STATE(s) ((s) < nb ? blocks + (s) * bstride + (size_t)t * E : cur + (size_t)t * E)
+  for (int j = 0; j < nq; ++j) {
+    float acc = 0.0f;
+    for (int s = 0; s < S; ++s) acc += sc[j * INK_MAXS + s] * rs[s] * INK_STATE(s)[i];
+    if (sep == 0) {
+      out[((size_t)t * nq + j) * E + i] = acc;
+    } else {
+      const size_t o = (size_t)t * E + i;
+      if (sep == 2 || j == 0) out[o] = acc;
+      if (sep == 2 || j == 1) out1[o] = acc;
+      if (sep == 2 || j == 2) out2[o] = acc;
     }
+  }
 #undef INK_STATE
+}
+__kernel void ink_mix_out(__global const float* blocks, int nb, long bstride, __global const float* cur, int nq,
+                          __global float* out, int E, __global float* out1, __global float* out2, int sep,
+                          __global const float* sums) {
+  __local float rs[INK_MAXS];
+  __local float sc[4 * INK_MAXS];
+  const int t = get_group_id(1), i = get_global_id(0);
+  ink_mix_w(t, nb, nq, E, sums, rs, sc);
+  if (i < E) ink_mix_val(t, i, blocks, nb, bstride, cur, nq, out, E, out1, out2, sep, rs, sc);
 }
 
 // the controller's input, one work-group per token: g[t] = [rms(x[t]), rms(m[t])] (eps 1e-6, no weight), 2E values;
@@ -1269,6 +1280,38 @@ __kernel void ink_rmsnorm_quant3(__global const float* x0, __global const float*
   else ink_rnq_row(t, x2, xstride, w2, out2, E, eps, M, M_valid, aq2, asc2, absum2, act32, red);
 }
 
+// (2026-12-14, step 4 "norms as epilogues": one query's mix (nq 1, sep 0) with the norm that reads it. The row's
+//  work-groups write it as ink_mix_out does; the last of them to finish (a counter a row, cnt[t], set back to 0 by that
+//  work-group for the next launch) norms and quantizes the row in place as ink_rmsnorm_quant does, ink_rnq_row on the
+//  stored row: the same values bit for bit, one launch and one wait fewer. Every work-item's device-scope release
+//  before the barrier and the count (docs/coding-standards.md). grid (E rounded up to 256, M), local (256, 1); rows
+//  from M_valid to M: their first work-group quantizes zeros, as ink_rmsnorm_quant's pad rows)
+__attribute__((intel_reqd_sub_group_size(SG)))
+__kernel void ink_mix_out_n(__global const float* blocks, int nb, long bstride, __global const float* cur,
+                            __global float* out, int E, __global const float* sums, __global const float* w, float eps,
+                            int M, int M_valid, __global char* aq, __global float* asc, __global ushort* absum,
+                            int act32, __global int* cnt) {
+  __local float rs[INK_MAXS];
+  __local float sc[4 * INK_MAXS];
+  __local float red[INK_LS];
+  __local int last;
+  const int t = get_group_id(1), i = get_global_id(0), l = get_local_id(0);
+  if (t >= M_valid) {  // (a pad row: the work-group's own branch)
+    if (get_group_id(0) == 0) ink_rnq_row(t, out, E, w, out, E, eps, M, M_valid, aq, asc, absum, act32, red);
+    return;
+  }
+  ink_mix_w(t, nb, 1, E, sums, rs, sc);
+  if (i < E) ink_mix_val(t, i, blocks, nb, bstride, cur, 1, out, E, out, out, 0, rs, sc);
+  atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_device);
+  barrier(CLK_GLOBAL_MEM_FENCE | CLK_LOCAL_MEM_FENCE);
+  if (l == 0) last = atomic_inc(&cnt[t]) == (int)get_num_groups(0) - 1;
+  barrier(CLK_LOCAL_MEM_FENCE);
+  if (last) {  // (the work-group's own value: every work-item takes the same branch)
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acquire, memory_scope_device);
+    ink_rnq_row(t, out, E, w, out, E, eps, M, M_valid, aq, asc, absum, act32, red);
+    if (l == 0) cnt[t] = 0;
+  }
+}
 // out = a + b, element-wise (any size; in place allowed)
 __kernel void ink_add(__global const float* a, __global const float* b, __global float* out, int n) {
   const int i = get_global_id(0);

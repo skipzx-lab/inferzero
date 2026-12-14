@@ -80,6 +80,22 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-14, the norm after a one-query mix in the mix's launch (`ink_mix_out_n`; skipzx-lab, #187)**
+  (`zero/kernels/ops_inkling.cl` ink_mix_out_n, ink_mix_w, ink_mix_val; `zero/engine_inkling.h` ink_mix, the
+  attention and FFN mixes):
+  - Before: `ink_mix_out` writes the mixed row, then `ink_rmsnorm_quant` norms and quantizes it, a launch of its own.
+    After: one launch; each row's work-groups count themselves in (a counter a row, set back to 0 by the last), and the
+    last one norms and quantizes the row in place with `ink_rnq_row`, the same code as the separate kernel. Every
+    work-item's device-scope release before the barrier and the count (docs/coding-standards.md). Where it applies:
+    one query, the mix's single output, no controller between the mix and the norm (the FFN mix without messages and
+    with the streamed experts' int8 rows; a local layer's attention mix without messages), one token's rows.
+  - Logits: Inkling's code prompt and 32 tokens, the same bytes as main on an A770 (5 runs) and a Pro B60 (5 runs);
+    `ARC_INK_FUSE=0` the same bytes; `--dspark` the same text in 4 runs and the same drafts (168, 72 accepted).
+  - Launches a token, A770: 1,395 -> 1,352.
+  - tg128, before / this / this / before, tok/s: A770 45.10 / 44.92 / 44.91 / 45.15; Pro B60 55.36 / 55.07 / 55.10 /
+    55.35. Slower by 0.4-0.5 %: the last work-group's norm runs after the row's other work-groups, a tail the saved
+    launch does not pay for at 7.65 us a launch (A770) / 6.2 us (B60). Proposed for the launch count (the target of
+    384 a token), not for speed.
 - **2026-12-14, three one-token GEMVs with inputs and outputs of their own in one launch (`gemv_g3`; skipzx-lab,
   #125)** (`zero/gemm/strategies/gemv.h` gemv_g3, gemv1_defs; `zero/kernels/decode.cl` -DG3; `zero/engine_inkling.h`
   ink_control3):
