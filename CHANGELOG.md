@@ -2,6 +2,9 @@
 
 ## 2026-12-14, after 2026.12.14.02 (unreleased)
 
+- **Inkling 2: its three controllers' small products in one launch** (skipzx-lab, #PR): one token's three
+  `ctrl_down` GEMVs run side by side, the same output bit for bit, 48 launches a token fewer. An A770 +1.7 % (44.3 ->
+  45.1 tok/s), a Pro B60 +2.1 % (54.3 -> 55.4). Every GPU.
 - **A switch for faster generation on discrete cards, `ARC_ZE_UNORDERED=1`, off by default** (skipzx-lab, #192):
   small steps that don't depend on each other run side by side instead of one after another, the same output bit for
   bit. Only Inkling 2 gains so far: +5.0 % on an A770 (44.3 -> 46.5 tok/s), +3.5 % on a Pro B60 (54.3 -> 56.2). It
