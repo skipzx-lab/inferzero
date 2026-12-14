@@ -655,10 +655,29 @@ inline std::vector<WhySnap> why_snap() {
       v.push_back({n, r.waits.load(), r.wait_ns.load(), r.cuts.load()});
   return v;
 }
+// (TEST, ARC_ZE_UNORDERED=1, 2026-12-14: the immediate lists without the in-order flag and a barrier before each
+//  command, the same order as before; inside a zrt::LaunchGroup the commands after its first skip that barrier, so a
+//  group of independent launches runs side by side. With ARC_BATCH=0 only)
+inline bool unordered() {
+  static const bool u = getenv("ARC_ZE_UNORDERED") && atoi(getenv("ARC_ZE_UNORDERED")) != 0;
+  return u;
+}
+inline thread_local int grp_depth = 0;
+inline thread_local bool grp_first = false;
+inline void order_barrier(Dev& d) {
+  if (!unordered()) return;
+  if (grp_depth > 0 && !grp_first) return;
+  grp_first = false;
+  ZE_CHECK(zeCommandListAppendBarrier(d.cl, nullptr, 0, nullptr));
+}
+struct LaunchGroup {
+  LaunchGroup() { if (grp_depth++ == 0) grp_first = true; }
+  ~LaunchGroup() { --grp_depth; }
+};
 // d's immediate list, for a command that is not a kernel: what was recorded goes first
-inline ze_command_list_handle_t imm(Dev& d) { cut_note(d); flush(d); return d.cl; }
+inline ze_command_list_handle_t imm(Dev& d) { cut_note(d); flush(d); order_barrier(d); return d.cl; }
 // (the same for a kernel: no cut)
-inline ze_command_list_handle_t imm_k(Dev& d) { flush(d); return d.cl; }
+inline ze_command_list_handle_t imm_k(Dev& d) { flush(d); order_barrier(d); return d.cl; }
 inline ze_command_list_handle_t imm() { return imm(D()); }
 // the list to record d's next kernel into: a free one of the pool (64 lists; one whose earlier recording has not run
 // yet is waited for, which only happens when the GPU is 64 lists behind)
@@ -2371,7 +2390,7 @@ struct ClRt {
     ze_context_desc_t cd{ZE_STYPE_CONTEXT_DESC, nullptr, 0};
     ZE_CHECK(zeContextCreate(drvh, &cd, &zrt::ctx));  // (every GPU of the driver: host memory they all reach)
     zrt::driver = drvh;
-    ze_command_queue_desc_t qd{ZE_STYPE_COMMAND_QUEUE_DESC, nullptr, 0, 0, 2 /* in order */, 2 /* asynchronous */, 0};
+    ze_command_queue_desc_t qd{ZE_STYPE_COMMAND_QUEUE_DESC, nullptr, 0, 0, zrt::unordered() ? 0u : 2u /* in order */, 2 /* asynchronous */, 0};
     ZE_CHECK(zeCommandListCreateImmediate(zrt::ctx, zrt::dev0.dev, &qd, &zrt::dev0.cl));
     ze_fail_hook = [] { zrt::print_memory(zlog::ERR); };  // (after a fatal error: E lines, kept at -lv 0)
     ze_pci_address(zrt::dev0.dev, zrt::dev0.pci, sizeof zrt::dev0.pci);
@@ -2609,7 +2628,7 @@ struct ClRt {
       }
       if (sim && i < (int)qs.size()) d->q_ord = qs[i].first, d->q_idx = qs[i].second;
       ze_command_queue_desc_t qd{ZE_STYPE_COMMAND_QUEUE_DESC, nullptr, (uint32_t)d->q_ord, (uint32_t)d->q_idx,
-                                 2 /* in order */, 2 /* asynchronous */, 0};
+                                 zrt::unordered() ? 0u : 2u /* in order */, 2 /* asynchronous */, 0};
       ZE_CHECK(zeCommandListCreateImmediate(zrt::ctx_of(*d), d->dev, &qd, &d->cl));
       if (sim) zlog::eprintf("inferzero: ARC_TP_SIM: shard %d on queue group %d, queue %d\n", i, d->q_ord, d->q_idx);
       zrt::devs.push_back(d);
