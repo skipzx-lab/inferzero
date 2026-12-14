@@ -2,6 +2,10 @@
 
 ## 2026-12-14, after 2026.12.14.02 (unreleased)
 
+- **Three one-token GEMVs with inputs of their own in one launch** (`gemv_g3`, decode.cl `-DG3`; skipzx-lab, #125):
+  Inkling 2's three controllers' `ctrl_down` (Q8_0, 64 rows: 4 work-groups a launch) now run as one launch of 12,
+  the same output bit for bit. Inkling 2 Mini IQ3_S, 128 tokens: an A770 44.3 -> 45.1 tok/s, a Pro B60 54.3 -> 55.4
+  (on top of the entry above). `ARC_INK_FUSE=0` turns it off with them.
 - **Inkling 2 generates faster, the same output bit for bit** (skipzx-lab, #187): +4.7 % on an A770 (42.3 -> 44.3
   tok/s), +3.7 % on a Pro B60 (52.4 -> 54.3), +1.5 % on a Core Ultra 5 125H laptop (13.2 -> 13.4). Small steps of a
   token that ran one after another now run side by side. `ARC_INK_FUSE=0` turns it off with the other Inkling fusions.

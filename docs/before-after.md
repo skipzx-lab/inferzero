@@ -80,6 +80,27 @@ That property is what every speed change is held to:
 
 ## Changes, newest first
 
+- **2026-12-14, three one-token GEMVs with inputs and outputs of their own in one launch (`gemv_g3`; skipzx-lab,
+  #125)** (`zero/gemm/strategies/gemv.h` gemv_g3, gemv1_defs; `zero/kernels/decode.cl` -DG3; `zero/engine_inkling.h`
+  ink_control3):
+  - Before: Inkling 2's three controllers' `ctrl_down` GEMVs one after another, each Q8_0 at 64 rows, the plain
+    one-token `gemv`: 4 work-groups a launch on an A770, 13.6 us, 6 % of its bandwidth. After: one launch of 12
+    work-groups; rows [N, 2N) and [2N, 3N) switch to the second and third matrix, input and output (as `-DGU2` switches
+    to the up matrix). Each matrix keeps its own launch's plan, and the kernel its options (`gemv1_defs`, now shared
+    with `mm_gemv`) plus `-DG3`: every row's sums bit for bit. Not for the two-pass form, split-K, tiled IQ3_S, host
+    memory, the output head or matrices planned differently: there the three launches as before.
+  - Logits: Inkling's code prompt and 32 tokens, the same bytes as main on an A770 and a Pro B60; `--dspark` the same
+    text and drafts (168, 72 accepted). Qwen3.6 35B-A3B and Qwen4 35B-A3B UD-IQ3_XXS (the `mm_gemv` refactor): the
+    same bytes as main. Spills (ocloc 26.40, Q8_0 `-DGEMV_DB`): none with or without `-DG3`, dg2-g10 and bmg-g21.
+  - Launches a token, A770: 1,443 -> 1,395. `ink_ctrl_down` per 64 tokens 83.6 -> 40.2 ms.
+  - tg128, main / this / this / main, tok/s: A770 42.31 / 45.10 / 45.13 / 42.36 (the fusions before it: 44.3); Pro B60
+    52.38 / 55.35 / 52.39 (54.31 before it; the first run after the build, 44.8, compiled the new kernel inside the
+    first token, the warm-up's known gap).
+  - Kept out: `ink_mix_out` and the norm after it (`ink_rmsnorm_quant`) in one work-group a row, bit-identical but
+    slower: 28-30 us a launch against ~7 + ~13 for the two; tg128 45.1 -> 44.8. A row's mix read by one Xe core is
+    slower than by nine: joining dependent single-work-group steps did not pay, putting independent ones side by
+    side did.
+
 - **2026-12-14, Inkling 2, one token: norms, controllers and convolutions side by side (skipzx-lab, #187)**
   (`ink_layer`, `ink_control3`; kernels `ink_rmsnorm_quant3`, `ink_rms2_quant3`, `ink_ctrl_fused3`, `ink_conv1x2`). The
   three attention inputs' norms in one launch, their three controllers in two (the `ctrl_down` GEMVs unchanged), K's and
