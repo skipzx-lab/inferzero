@@ -8,6 +8,10 @@
   Mini IQ3_S, 128 tokens: an A770 42.3 -> 44.3 tok/s (45.2 with `ARC_BATCH=0`), a Pro B60 52.4 -> 54.3. Drafting with
   `--dspark` is unchanged (its checking passes take several tokens at once). `ARC_INK_FUSE=0` turns it off with the
   other Inkling fusions. Not measured on an integrated GPU.
+- **Three one-token GEMVs with inputs of their own in one launch** (`gemv_g3`, decode.cl `-DG3`; skipzx-lab, #125):
+  Inkling 2's three controllers' `ctrl_down` (Q8_0, 64 rows: 4 work-groups a launch) now run as one launch of 12,
+  the same output bit for bit. Inkling 2 Mini IQ3_S, 128 tokens: an A770 44.3 -> 45.1 tok/s, a Pro B60 54.3 -> 55.4
+  (on top of the entry above). `ARC_INK_FUSE=0` turns it off with them.
 - **Drafting finds its next word faster on the CPU**, the same output. After each draft the CPU searches the model's
   whole vocabulary (248,320 values for Qwen4); that search now uses the CPU's vector instructions everywhere. On the
   Core Ultra 5 125H laptop with Windows, Qwen4 with `--mtp`: a drafted step about 1 % faster on code and 0.5 % on a

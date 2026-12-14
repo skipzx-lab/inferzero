@@ -57,6 +57,7 @@ struct GpuWeight {
   //  issue #4, 2026-11-21. g1k[q2_fuse_]; guk: gemv_gu's gate + up kernel, on the gate's weight. The same kernels)
   mutable cl_kernel g1k[2] = {nullptr, nullptr}, guk = nullptr;
   mutable cl_kernel g1kc = nullptr;  // (g1k[0] with the DeltaNet conv in its epilogue, -DGDN_CONV: the stacked qkvz)
+  mutable cl_kernel g3k = nullptr;   // (gemv_g3's kernel, on the first of its three weights: g1k[0] with -DG3)
   mutable int g1rows = 0, gurows = 0;
   mutable int g1srows = 0, g1split = 1;  // (g1k[0]'s rows per sub-group and ARC_GEMV_SPLITK's sub-groups per row group)
   mutable bool g1vk = false, guvk = false;
